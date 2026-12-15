@@ -1,0 +1,11 @@
+__pycache__/
+*.py[cod]
+.venv/
+.env
+data/ud934/
+models/
+outputs/
+*.log
+*.part
+.DS_Store
+.ruff_cache/
