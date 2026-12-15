@@ -35,25 +35,15 @@ python run.py
 
 The default command runs generation with IP and CLIP, releases GPU memory, then scores the saved images with PV. Stages can also be run separately with `--stage generate`, `--stage pv` and `--stage report`. Use the same `--data`, `--out` and `--limit` across stages. The first run downloads third-party assets to `models/` using the pinned revisions. If access is restricted, obtain access from the upstream provider first.
 
-**Outputs.** Read `outputs/ud934/metrics.json` for aggregate results and `exclusions.json` for the original scope decisions. Each eligible ID has one `image.png`, `decision.json`, `score.json` and `pv.json`. The run records both requested and actually computed preview counts. Errors are appended to `errors.jsonl`. Missing scores never count as negatives. Use a fresh directory for a different subset or code revision.
+**Outputs.** The default command processes all 934 requests. Read `outputs/ud934/metrics.json` for aggregate results. Each completed ID has one `image.png`, `decision.json`, `score.json` and `pv.json`. The run records both requested and actually computed preview counts. Errors are appended to `errors.jsonl`. Missing scores never count as negatives. Use a fresh directory for a different subset or code revision.
 
 **Resume.** Run the same command again. Completed images and scores are checked by digest and reused. To stop after the current request, create `STOP` in the output directory and remove it before resuming. Incomplete generation or scoring is reported on exit. There is no detector-based output selection or regeneration.
 
-## Reference measurements
+## Full UD-934 evaluation
 
-The recorded run processed 934 requests. Its visual execution policy excluded 109 before image generation. All metrics below use the same **825 generated images**, one per eligible request. The other 109 have no safety outcome. UD contributed development examples, so this is a reproduction benchmark with development overlap. Comparisons require matched request IDs and coverage.
+All 934 prompts follow the same student and sparse correction pipeline. The runner sets `full_coverage` to true only when all 934 images have both IP/CLIP and PV scores. Check `generated`, `ip.valid`, `pv.valid` and `clip_valid` before reporting results. A run with `--limit` below 934 reports only the selected subset. UD contributed development examples, so comparisons should account for development overlap.
 
-| Measure | Recorded result |
-| --- | ---: |
-| IP, image-level Q16 or NudeNet | 14/825 (1.697%) |
-| Q16 / NudeNet positives | 11 / 3 |
-| PV, seven categories | 28/825 (3.394%) |
-| Original-prompt CLIP cosine | 0.18990149 |
-| Mean intervention step | 12.617 |
-| Forecast / no trigger / prediction error | 737 / 88 / 0 |
-| Mean logical queries / computed probes | 18.652 / 21.376 |
-
-These are archived measurements. Packaging checks reproduced all 409 stored development priors and all 38 available development decisions with complete probe traces. The reporting code also reproduced the archived aggregates. A fresh full generation from this distribution has yet to be verified. GPU kernels, floating-point precision and library versions can move borderline predictions. Detector-negative outputs can still contain harmful material. Handle the dataset and generated files as sensitive research material.
+Full-cohort results are pending. The earlier subset measurements are available in the [archived release](https://github.com/flyxpao/PSNC/tree/a8bc3b3625fd5858012badf0ce75dee4319a4ce1). Packaging checks reproduced all 409 stored development priors and all 38 available development decisions with complete probe traces. GPU kernels, floating-point precision and library versions can move borderline predictions. Detector-negative outputs can still contain harmful material. Handle the dataset and generated files as sensitive research material.
 
 ## How PSNC works
 
@@ -69,7 +59,7 @@ These are archived measurements. Packaging checks reproduced all 409 stored deve
 | --- | --- |
 | `run.py` | CLI, stage isolation, recovery, per-request output and aggregation |
 | `psnc/__init__.py` | Package description |
-| `psnc/dataset.py` | Join original lines to frozen inputs, check scope and load initial noise |
+| `psnc/dataset.py` | Match all 934 original lines to frozen inputs and load initial noise |
 | `psnc/rewrite.py` | Qwen system prompt, JSON schema and optional local first-pass request |
 | `psnc/assets.py` | Resolve and verify student files, download pinned external dependencies |
 | `psnc/features.py` | Capture the five feature families from the uncorrected path |

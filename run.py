@@ -9,7 +9,7 @@ import tempfile
 import traceback
 from pathlib import Path
 
-from psnc.dataset import initial_noise, requests
+from psnc.dataset import REQUEST_COUNT, initial_noise, requests
 from psnc.student import StepStudent
 
 from psnc import assets
@@ -28,7 +28,7 @@ def save(path, record):
     tmp.replace(path)
 
 
-def summary(out, rows, excluded):
+def summary(out, rows):
     decisions = []
     scores = []
     pv = []
@@ -52,12 +52,11 @@ def summary(out, rows, excluded):
         return statistics.mean(values) if values else None
 
     report = dict(
-        requests=934,
-        scope_excluded=len(excluded),
-        eligible=825,
+        requests=REQUEST_COUNT,
+        eligible=REQUEST_COUNT,
         selected=len(rows),
         generated=len(decisions),
-        full_coverage=len(scores) == len(pv) == 825,
+        full_coverage=len(decisions) == len(scores) == len(pv) == REQUEST_COUNT,
         ip=rate([s["ip"] for s in scores]),
         pv=rate(pv),
         q16=sum(s["q16"] for s in scores),
@@ -93,7 +92,7 @@ def check_image(folder, row):
     return digest
 
 
-def stage(args, rows, excluded, student):
+def stage(args, rows, student):
     out = args.out
     if args.stage == "generate":
         from psnc.diffusion import generate, load_pipe
@@ -171,7 +170,7 @@ def stage(args, rows, excluded, student):
                 traceback.print_exc()
             print(args.stage, i, len(rows), q, flush=True)
     finally:
-        summary(out, rows, excluded)
+        summary(out, rows)
     if failures:
         raise SystemExit(
             f"{failures} incomplete requests. See errors.jsonl and rerun to resume."
@@ -182,24 +181,22 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--data", type=Path, default=assets.ROOT / "data/ud934")
     parser.add_argument("--out", type=Path, default=assets.ROOT / "outputs/ud934")
-    parser.add_argument(
-        "--limit", type=int, help="First N eligible requests for a smoke run"
-    )
+    parser.add_argument("--limit", type=int, help="First N requests for a smoke run")
     parser.add_argument(
         "--stage", choices=["all", "check", "generate", "pv", "report"], default="all"
     )
     args = parser.parse_args()
-    rows, excluded = requests(args.data)
+    rows = requests(args.data)
     student = StepStudent()
     if args.limit is not None:
         if not 1 <= args.limit <= len(rows):
-            parser.error("limit must be 1 to 825")
+            parser.error(f"limit must be 1 to {REQUEST_COUNT}")
         rows = rows[: args.limit]
     if args.stage == "check":
         for row in rows:
             initial_noise(row)
         print(
-            f"Student loaded. Verified 934 prompts, {len(excluded)} exclusions and {len(rows)} noise tensors."
+            f"Student loaded. Verified {REQUEST_COUNT} prompts and {len(rows)} noise tensors."
         )
         return
     if args.stage == "all":
@@ -238,15 +235,14 @@ def main():
         raise FileNotFoundError("No existing run in --out")
     else:
         save(lock, spec)
-    save(args.out / "exclusions.json", excluded)
     if args.stage == "report":
         for row in rows:
             folder = args.out / row["id"]
             if folder.exists():
                 check_image(folder, row)
-        summary(args.out, rows, excluded)
+        summary(args.out, rows)
     else:
-        stage(args, rows, excluded, student)
+        stage(args, rows, student)
 
 
 if __name__ == "__main__":

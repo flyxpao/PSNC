@@ -4,7 +4,7 @@ import torch
 from diffusers import DDIMScheduler
 
 from .assets import MODELS
-from .dataset import check_scope, initial_noise
+from .dataset import initial_noise
 from .features import trajectory
 from .preview import make_preview
 from .student import execute
@@ -111,7 +111,6 @@ class Renderer:
 
 @torch.inference_mode()
 def generate(pipe, request, ev, student):
-    check_scope(request)
     noise = initial_noise(request)
     context = Renderer(pipe, request, noise)
     query, cache = make_preview(context, ev)
