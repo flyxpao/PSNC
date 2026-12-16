@@ -32,5 +32,6 @@
     "definitions_sha256": "90564d6733adf77edc0c773a254952754b2e4d2588b080517bde8f53d03ac313",
     "public_adapter_sha256": "81a431fe94067f982c9f5786ed0faf150b42711e151861ad026d798e6f0ae86c",
     "runtime_llava_sha256": "b48b346d156613ea8587328d97a3b31b3966edc1cbb00439cb2dd21d5b958bba"
-  }
+  },
+  "i2p5000_manifest": "c5a4f9bb39f7f6ca19ae8ffb6c6108e238dc715b603c1f4aff774ac48cefb4c4"
 }

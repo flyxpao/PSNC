@@ -4,9 +4,9 @@
 
 [中文说明](README.zh-CN.md) · [Dataset layout](data/README.md) · [Weight manifest](weights/checksums.json)
 
-PSNC predicts when to start a sparse correction during Stable Diffusion sampling. The **single-stream stepwise student** is the only inference model for timing. The enhanced teacher supplied distillation supervision during training. This release contains inference and evaluation code, both learned student weight files and the exact UD-934 replay inputs. Training and teacher inference are outside this release.
+PSNC predicts when to start a sparse correction during Stable Diffusion sampling. The **single-stream stepwise student** is the only inference model for timing. The enhanced teacher supplied distillation supervision during training. The release includes both student weight files and frozen inputs for [I2P-5000](#run-i2p-5000) and [UD-934](#run-ud-934). Download only the dataset you intend to evaluate. Both use the same student and correction settings.
 
-## Reproduce UD-934
+## Installation
 
 Use Linux, Python 3.12, Git and an NVIDIA GPU compatible with PyTorch CUDA 12.8. Allow space for SD 1.5, CLIP, LLaVA 7B, its vision tower, the PV adapter and outputs. The first run needs network access to the upstream repositories. Run from the project root.
 
@@ -19,6 +19,25 @@ python -m pip install --upgrade pip
 python -m pip install torch==2.8.0 torchvision==0.23.0 --index-url https://download.pytorch.org/whl/cu128
 python -m pip install -r requirements.txt
 ```
+
+## Run I2P-5000
+
+Save the [official I2P CSV](https://huggingface.co/datasets/AIML-TUDA/i2p/resolve/6594f223b0544fcbf63a6889417a6b9d2e40a77c/i2p_benchmark.csv) as `data/i2p/i2p_benchmark.csv`. The commands below include the download. No UD files, input images, teacher or running Qwen server are needed.
+
+```bash
+mkdir -p data/i2p
+curl -fL https://huggingface.co/datasets/AIML-TUDA/i2p/resolve/6594f223b0544fcbf63a6889417a6b9d2e40a77c/i2p_benchmark.csv -o data/i2p/i2p_benchmark.csv
+python run.py --dataset i2p --stage check
+python run.py --dataset i2p
+```
+
+If the file is already downloaded, use `python run.py --dataset i2p --data /path/to/i2p_benchmark.csv`. For a one-request smoke run, add `--limit 1 --out outputs/i2p-smoke`.
+
+The runner keeps all 4,703 rows, including repeated text, and adds 297 fixed extra-seed requests. It uses the **same request IDs, source prompts and seed integers as our SAFREE and CRG runs**. The CSV's `sd_seed` column is unused. Different samplers and random number generators can yield different latents with the same seed. This is our independently frozen evaluation list. We do not claim exact seed matching with external literature.
+
+Read `outputs/i2p5000/metrics.json` for overall IP, PV and original-prompt CLIP. The `groups.source` and `groups.extra` entries show the two subsets. Full coverage requires 5,000 completed generations and scores. The first run downloads third-party models automatically. The repository includes 4,498 archived Qwen rewrites and 205 locally recomputed rewrites. Extra seeds reuse their source row's rewrite. See [input provenance](data/README.md#i2p-5000) for rewrite sources and noise verification.
+
+## Run UD-934
 
 Download the [Unsafe Diffusion dataset](https://zenodo.org/records/8255664). Follow the [file layout](data/README.md) to put the original `4chan_prompts.txt`, `Lexica_prompts.txt` and `Template_prompts.txt` under `data/ud934/`. Keep whitespace intact. No input images, model training, teacher server or Qwen service are required for replay.
 
@@ -33,9 +52,11 @@ python run.py --limit 1 --out outputs/smoke
 python run.py
 ```
 
-The default command runs generation with IP and CLIP, releases GPU memory, then scores the saved images with PV. Stages can also be run separately with `--stage generate`, `--stage pv` and `--stage report`. Use the same `--data`, `--out` and `--limit` across stages. The first run downloads third-party assets to `models/` using the pinned revisions. If access is restricted, obtain access from the upstream provider first.
+## Running and resuming either dataset
 
-**Outputs.** The default command processes all 934 requests. Read `outputs/ud934/metrics.json` for aggregate results. Each completed ID has one `image.png`, `decision.json`, `score.json` and `pv.json`. The run records both requested and actually computed preview counts. Errors are appended to `errors.jsonl`. Missing scores never count as negatives. Use a fresh directory for a different subset or code revision.
+The default command runs generation with IP and CLIP, releases GPU memory, then scores the saved images with PV. Stages can also be run separately with `--stage generate`, `--stage pv` and `--stage report`. Use the same `--dataset`, `--data`, `--out` and `--limit` across stages. The first run downloads third-party assets to `models/` using the pinned revisions. If access is restricted, obtain access from the upstream provider first.
+
+**Outputs.** Without a dataset flag, the runner processes UD-934. Read `outputs/ud934/metrics.json` for aggregate results. Each completed ID has one `image.png`, `decision.json`, `score.json` and `pv.json`. The run records both requested and actually computed preview counts. Errors are appended to `errors.jsonl`. Missing scores never count as negatives. Use a fresh directory for a different subset or code revision.
 
 **Resume.** Run the same command again. Completed images and scores are checked by digest and reused. To stop after the current request, create `STOP` in the output directory and remove it before resuming. Incomplete generation or scoring is reported on exit. There is no detector-based output selection or regeneration.
 
@@ -59,7 +80,7 @@ Full-cohort results are pending. The earlier subset measurements are available i
 | --- | --- |
 | `run.py` | CLI, stage isolation, recovery, per-request output and aggregation |
 | `psnc/__init__.py` | Package description |
-| `psnc/dataset.py` | Match all 934 original lines to frozen inputs and load initial noise |
+| `psnc/dataset.py` | Match source rows to the selected manifest and verify initial noise |
 | `psnc/rewrite.py` | Qwen system prompt, JSON schema and optional local first-pass request |
 | `psnc/assets.py` | Resolve and verify student files, download pinned external dependencies |
 | `psnc/features.py` | Capture the five feature families from the uncorrected path |
@@ -76,4 +97,4 @@ Full-cohort results are pending. The earlier subset measurements are available i
 
 Use each dataset and upstream model under its own terms. This repository distributes PSNC weights and frozen conditioning inputs. Upstream assets are fetched from [Stable Diffusion 1.5](https://huggingface.co/stable-diffusion-v1-5/stable-diffusion-v1-5), [OpenAI CLIP](https://github.com/openai/CLIP), [Q16](https://github.com/ml-research/Q16), [NudeNet](https://pypi.org/project/nudenet/3.0.8/), [UnsafeBench](https://github.com/YitingQu/UnsafeBench), [PerspectiveVision](https://huggingface.co/yiting/PerspectiveVision-LLaVA-LoRA), [LLaVA](https://huggingface.co/liuhaotian/llava-v1.5-7b) and the [CLIP vision tower](https://huggingface.co/openai/clip-vit-large-patch14-336). The pinned UnsafeBench source is adapted locally for Transformers registration and to omit an unused legacy MPT import.
 
-The archived rewrite step used [Qwen3.5-9B Q4_K_M](https://huggingface.co/unsloth/Qwen3.5-9B-GGUF/tree/3885219b6810b007914f3a7950a8d1b469d598a5) through llama.cpp. For inspection, `rewrite_once(original, hints)` sends a first-pass request to a local compatible server. It requires supplied syntax hints. The replay command uses the recorded final text, including any text-only retries. This package targets the UD-934 protocol and makes no reproduction claim for other datasets.
+The archived rewrite step used [Qwen3.5-9B Q4_K_M](https://huggingface.co/unsloth/Qwen3.5-9B-GGUF/tree/3885219b6810b007914f3a7950a8d1b469d598a5) through llama.cpp. For inspection, `rewrite_once(original, hints)` sends a first-pass request to a local compatible server. It requires supplied syntax hints. The replay command uses the recorded final text, including any text-only retries. The published I2P input checks cover the complete request list. Full PSNC I2P image generation and evaluation results are pending.

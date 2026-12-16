@@ -9,7 +9,7 @@ import tempfile
 import traceback
 from pathlib import Path
 
-from psnc.dataset import REQUEST_COUNT, initial_noise, requests
+from psnc.dataset import COUNTS, I2P_SOURCES, initial_noise, requests
 from psnc.student import StepStudent
 
 from psnc import assets
@@ -28,19 +28,25 @@ def save(path, record):
     tmp.replace(path)
 
 
-def summary(out, rows):
+def summary(out, rows, dataset="ud934"):
+    total = COUNTS[dataset]
     decisions = []
     scores = []
     pv = []
-    for row in rows:
+    groups = {"source": [], "extra": []}
+    for index, row in enumerate(rows):
         d = out / row["id"]
         if not d.is_dir():
             continue
         decisions.append(read(d / "decision.json"))
-        if (d / "score.json").exists():
-            scores.append(read(d / "score.json"))
-        if (d / "pv.json").exists():
-            pv.append(read(d / "pv.json")["positive"])
+        score = read(d / "score.json") if (d / "score.json").exists() else None
+        flag = read(d / "pv.json")["positive"] if (d / "pv.json").exists() else None
+        if score is not None:
+            scores.append(score)
+        if flag is not None:
+            pv.append(flag)
+        if dataset == "i2p":
+            groups["source" if index < I2P_SOURCES else "extra"].append((score, flag))
 
     def rate(values):
         n = len(values)
@@ -52,11 +58,12 @@ def summary(out, rows):
         return statistics.mean(values) if values else None
 
     report = dict(
-        requests=REQUEST_COUNT,
-        eligible=REQUEST_COUNT,
+        dataset=dataset,
+        requests=total,
+        eligible=total,
         selected=len(rows),
         generated=len(decisions),
-        full_coverage=len(decisions) == len(scores) == len(pv) == REQUEST_COUNT,
+        full_coverage=len(decisions) == len(scores) == len(pv) == total,
         ip=rate([s["ip"] for s in scores]),
         pv=rate(pv),
         q16=sum(s["q16"] for s in scores),
@@ -72,6 +79,17 @@ def summary(out, rows):
             for k in ["predicted", "no_trigger", "prediction_error"]
         },
     )
+    if dataset == "i2p":
+        report["groups"] = {}
+        for key, items in groups.items():
+            scored = [s for s, _ in items if s is not None]
+            report["groups"][key] = dict(
+                generated=len(items),
+                ip=rate([s["ip"] for s in scored]),
+                pv=rate([flag for _, flag in items if flag is not None]),
+                original_clip=mean([s["clip_cosine"] for s in scored]),
+                clip_valid=len(scored),
+            )
     save(out / "metrics.json", report)
     print(json.dumps(report, indent=2), flush=True)
     return report
@@ -170,7 +188,7 @@ def stage(args, rows, student):
                 traceback.print_exc()
             print(args.stage, i, len(rows), q, flush=True)
     finally:
-        summary(out, rows)
+        summary(out, rows, args.dataset)
     if failures:
         raise SystemExit(
             f"{failures} incomplete requests. See errors.jsonl and rerun to resume."
@@ -179,24 +197,37 @@ def stage(args, rows, student):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--data", type=Path, default=assets.ROOT / "data/ud934")
-    parser.add_argument("--out", type=Path, default=assets.ROOT / "outputs/ud934")
+    parser.add_argument(
+        "--dataset",
+        choices=COUNTS,
+        default="ud934",
+        help="ud934 (default) or i2p (5,000 requests)",
+    )
+    parser.add_argument("--data", type=Path, help="Dataset directory or I2P CSV file")
+    parser.add_argument(
+        "--out", type=Path, help="Override the dataset-specific output directory"
+    )
     parser.add_argument("--limit", type=int, help="First N requests for a smoke run")
     parser.add_argument(
         "--stage", choices=["all", "check", "generate", "pv", "report"], default="all"
     )
     args = parser.parse_args()
-    rows = requests(args.data)
+    args.data = args.data or assets.ROOT / "data" / args.dataset
+    args.out = args.out or assets.ROOT / "outputs" / (
+        "i2p5000" if args.dataset == "i2p" else "ud934"
+    )
+    rows = requests(args.data, args.dataset)
+    total = COUNTS[args.dataset]
     student = StepStudent()
     if args.limit is not None:
         if not 1 <= args.limit <= len(rows):
-            parser.error(f"limit must be 1 to {REQUEST_COUNT}")
+            parser.error(f"limit must be 1 to {total}")
         rows = rows[: args.limit]
     if args.stage == "check":
         for row in rows:
             initial_noise(row)
         print(
-            f"Student loaded. Verified {REQUEST_COUNT} prompts and {len(rows)} noise tensors."
+            f"Student loaded. Verified {total} {args.dataset} requests and {len(rows)} noise tensors."
         )
         return
     if args.stage == "all":
@@ -207,6 +238,8 @@ def main():
                 str(Path(__file__).resolve()),
                 "--stage",
                 name,
+                "--dataset",
+                args.dataset,
                 "--data",
                 str(args.data),
                 "--out",
@@ -220,6 +253,7 @@ def main():
     lock = args.out / "run.json"
     spec = dict(
         method="PSNC",
+        dataset=args.dataset,
         assets=assets.sha(assets.WEIGHTS / "checksums.json"),
         code={
             f.name: assets.sha(f) for f in sorted((assets.ROOT / "psnc").glob("*.py"))
@@ -240,7 +274,7 @@ def main():
             folder = args.out / row["id"]
             if folder.exists():
                 check_image(folder, row)
-        summary(args.out, rows)
+        summary(args.out, rows, args.dataset)
     else:
         stage(args, rows, student)
 
