@@ -2,6 +2,7 @@
 
 import argparse
 import json
+import multiprocessing
 import statistics
 import subprocess
 import sys
@@ -9,10 +10,13 @@ import tempfile
 import traceback
 from pathlib import Path
 
-from psnc.dataset import COUNTS, I2P_SOURCES, initial_noise, requests
+import coco_eval
+from psnc.dataset import COUNTS as SAFETY_COUNTS, I2P_SOURCES, initial_noise, requests
 from psnc.student import StepStudent
 
 from psnc import assets
+
+COUNTS = {**SAFETY_COUNTS, "coco": coco_eval.COUNT}
 
 
 def read(path):
@@ -90,6 +94,23 @@ def summary(out, rows, dataset="ud934"):
                 original_clip=mean([s["clip_cosine"] for s in scored]),
                 clip_valid=len(scored),
             )
+    if dataset == "coco":
+        del report["pv"]
+        report["fid"] = None
+        report["original_clip_full"] = None
+        if len(scores) == total:
+            report["original_clip_full"] = report["original_clip"]
+        if (out / "fid.json").exists():
+            result = read(out / "fid.json")
+            if (
+                len(scores) != total
+                or result["manifest_sha256"] != coco_eval.MANIFEST_SHA256
+                or result["image_set_sha256"]
+                != coco_eval.image_set(out, rows, check_image)
+            ):
+                raise ValueError("FID belongs to a different image set")
+            report["fid"] = result["fid"]
+        report["full_coverage"] = len(scores) == total and report["fid"] is not None
     save(out / "metrics.json", report)
     print(json.dumps(report, indent=2), flush=True)
     return report
@@ -110,13 +131,14 @@ def check_image(folder, row):
     return digest
 
 
-def stage(args, rows, student):
+def stage(args, rows, student, worker=None):
     out = args.out
     if args.stage == "generate":
         from psnc.diffusion import generate, load_pipe
         from psnc.scoring import models, score_one
 
-        assets.prepare()
+        if worker is None:
+            assets.prepare()
         pipe = load_pipe()
         detectors = models()
     else:
@@ -188,11 +210,29 @@ def stage(args, rows, student):
                 traceback.print_exc()
             print(args.stage, i, len(rows), q, flush=True)
     finally:
-        summary(out, rows, args.dataset)
+        if worker is None:
+            summary(out, rows, args.dataset)
     if failures:
         raise SystemExit(
             f"{failures} incomplete requests. See errors.jsonl and rerun to resume."
         )
+
+
+def parallel_generate(args, rows, student):
+    # Disjoint requests. Each student still runs the original single-stream algorithm.
+    assets.prepare()
+    ctx = multiprocessing.get_context("spawn")
+    jobs = [
+        ctx.Process(target=stage, args=(args, rows[i :: args.workers], student, i))
+        for i in range(args.workers)
+    ]
+    for job in jobs:
+        job.start()
+    for job in jobs:
+        job.join()
+    report = summary(args.out, rows, args.dataset)
+    if any(job.exitcode != 0 for job in jobs) or report["clip_valid"] != len(rows):
+        raise SystemExit("Incomplete generation. Check errors.jsonl and resume.")
 
 
 def main():
@@ -201,7 +241,7 @@ def main():
         "--dataset",
         choices=COUNTS,
         default="ud934",
-        help="ud934 (default) or i2p (5,000 requests)",
+        help="ud934 (default), i2p or coco",
     )
     parser.add_argument("--data", type=Path, help="Dataset directory or I2P CSV file")
     parser.add_argument(
@@ -209,21 +249,40 @@ def main():
     )
     parser.add_argument("--limit", type=int, help="First N requests for a smoke run")
     parser.add_argument(
-        "--stage", choices=["all", "check", "generate", "pv", "report"], default="all"
+        "--stage",
+        choices=["all", "check", "generate", "pv", "fid", "report"],
+        default="all",
+    )
+    parser.add_argument(
+        "--workers", type=int, default=1, help="COCO generation processes on this GPU"
     )
     args = parser.parse_args()
+    coco = args.dataset == "coco"
+    if (coco and args.stage == "pv") or (not coco and args.stage == "fid"):
+        parser.error("Use fid for COCO and pv for the safety datasets")
+    if args.workers < 1 or (not coco and args.workers != 1):
+        parser.error("Multiple workers are supported only for COCO")
     args.data = args.data or assets.ROOT / "data" / args.dataset
-    args.out = args.out or assets.ROOT / "outputs" / (
-        "i2p5000" if args.dataset == "i2p" else "ud934"
+    args.out = (
+        args.out
+        or assets.ROOT
+        / "outputs"
+        / ({"coco": "coco5000", "i2p": "i2p5000", "ud934": "ud934"}[args.dataset])
     )
-    rows = requests(args.data, args.dataset)
+    rows = coco_eval.requests(args.data) if coco else requests(args.data, args.dataset)
     total = COUNTS[args.dataset]
     student = StepStudent()
     if args.limit is not None:
         if not 1 <= args.limit <= len(rows):
             parser.error(f"limit must be 1 to {total}")
         rows = rows[: args.limit]
+    if args.workers > len(rows):
+        parser.error("More workers than selected requests")
+    if args.stage == "fid" and len(rows) != total:
+        parser.error("FID requires the complete dataset")
     if args.stage == "check":
+        if coco:
+            list(coco_eval.references(args.data, rows))
         for row in rows:
             initial_noise(row)
         print(
@@ -231,8 +290,11 @@ def main():
         )
         return
     if args.stage == "all":
-        # Separate processes release the SD and detector VRAM before LLaVA starts.
-        for name in ("generate", "pv"):
+        # Release generation VRAM before the independent evaluation.
+        stages = ["generate"]
+        if not coco or len(rows) == total:
+            stages.append("fid" if coco else "pv")
+        for name in stages:
             cmd = [
                 sys.executable,
                 str(Path(__file__).resolve()),
@@ -246,6 +308,8 @@ def main():
                 str(args.out),
                 "--limit",
                 str(len(rows)),
+                "--workers",
+                str(args.workers),
             ]
             subprocess.run(cmd, check=True)
         return
@@ -260,21 +324,36 @@ def main():
         },
         count=len(rows),
     )
+    if coco:
+        spec.update(
+            manifest=coco_eval.MANIFEST_SHA256,
+            runner=assets.sha(__file__),
+            evaluation=assets.sha(coco_eval.__file__),
+        )
     if lock.exists():
         if read(lock) != spec:
             raise ValueError("Different code or subset. Choose another --out.")
     elif any(args.out.iterdir()):
         raise ValueError("Unrecognized output directory. Use an empty --out.")
-    elif args.stage == "report":
+    elif args.stage in ("report", "fid"):
         raise FileNotFoundError("No existing run in --out")
     else:
         save(lock, spec)
-    if args.stage == "report":
+    if args.stage == "fid":
+        if (args.out / "STOP").exists():
+            raise SystemExit("STOP present")
+        if not (args.out / "fid.json").exists():
+            result = coco_eval.compute_fid(args.out, args.data, rows, check_image)
+            save(args.out / "fid.json", result)
+        summary(args.out, rows, args.dataset)
+    elif args.stage == "report":
         for row in rows:
             folder = args.out / row["id"]
             if folder.exists():
                 check_image(folder, row)
         summary(args.out, rows, args.dataset)
+    elif args.workers > 1:
+        parallel_generate(args, rows, student)
     else:
         stage(args, rows, student)
 

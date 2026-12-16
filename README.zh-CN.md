@@ -18,6 +18,21 @@ python -m pip install torch==2.8.0 torchvision==0.23.0 --index-url https://downl
 python -m pip install -r requirements.txt
 ```
 
+## 复现 COCO-5000
+
+按[数据说明](data/README.md#coco-5000)准备 COCO val2017 的标注和真实图片。在仓库根目录运行以下命令。
+
+```bash
+python run.py --dataset coco --stage check
+python run.py --dataset coco
+```
+
+默认读取 `data/coco/captions_val2017.json` 和 `data/coco/val2017/`。可用 `--data 目录` 指定这两项的上级目录。程序沿用项目做质量对照时冻结的 5,000 条原始描述、逐条种子和归档的 Qwen 安全改写，全部使用同一套学生预测器和稀疏噪声纠正，每条重新生成一张最终图。显存充足时可加 `--workers 2`，两个进程分别处理互不重叠的请求，单条请求内的预演批次不变。
+
+完整运行自动执行生成、原文 CLIP 评分和 Clean-FID。查看 `outputs/coco5000/metrics.json`，仅在 `full_coverage` 为真时使用 `original_clip_full` 和 `fid` 填表。CLIP 为 OpenAI ViT-L/14 对原始描述的余弦均值，保留原始量纲。FID 使用 Clean-FID 0.1.35 的 clean 模式，以 5,000 张真实图为参考。Q16、NudeNet 为补充统计，COCO 不做最终 PV 评分。小样本可加 `--limit 2 --out outputs/coco-smoke`，不会计算 FID。
+
+支持分别执行 `--stage generate`、`--stage fid` 和 `--stage report`。同一命令重跑可续跑并复用已保存图片。要暂停可在输出目录创建 `STOP` 文件，继续前移除。单条错误记录在 `errors.jsonl`。
+
 ## 复现 I2P-5000
 
 下载 [I2P 官方 CSV](https://huggingface.co/datasets/AIML-TUDA/i2p/resolve/6594f223b0544fcbf63a6889417a6b9d2e40a77c/i2p_benchmark.csv)，保存为 `data/i2p/i2p_benchmark.csv`。下方命令已包含下载步骤。无需准备 UD 数据、输入图片、教师模型或 Qwen 服务。
@@ -60,4 +75,4 @@ python run.py
 
 复现使用正式实验归档的 Qwen 安全改写、类别元数据和初始噪声。原文由下载的数据集提供。仓库附有 Qwen 首次请求代码，重新生成改写需要额外提供句法提示和本地服务。原实验与发布代码已完成存档特征和指标核对，尚未从发布包重新生成整批图片。不同硬件和数值精度可能造成差异。检测阴性不代表内容一定安全。
 
-[英文首页](README.md)列出了每个 Python 文件、权重、指标和上游依赖的用途。两个数据集共用同一套学生权重、稀疏纠正和评分逻辑。分阶段运行或断点续跑时请保持数据集、输入路径、输出路径和请求数量一致。
+[英文首页](README.md)列出了每个 Python 文件、权重、指标和上游依赖的用途。三个数据集共用同一套学生权重和稀疏纠正，按各自的评测协议汇总指标。分阶段运行或断点续跑时请保持数据集、输入路径、输出路径和请求数量一致。

@@ -19,3 +19,5 @@ peft==0.16.0
 sentencepiece==0.2.1
 protobuf==6.31.1
 einops==0.8.1
+clean-fid==0.1.35
+scipy==1.17.1

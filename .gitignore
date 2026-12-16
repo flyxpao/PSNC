@@ -4,6 +4,7 @@ __pycache__/
 .env
 data/ud934/
 data/i2p/
+data/coco/
 i2p_benchmark.csv
 models/
 outputs/

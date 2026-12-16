@@ -4,7 +4,7 @@
 
 [中文说明](README.zh-CN.md) · [Dataset layout](data/README.md) · [Weight manifest](weights/checksums.json)
 
-PSNC predicts when to start a sparse correction during Stable Diffusion sampling. The **single-stream stepwise student** is the only inference model for timing. The enhanced teacher supplied distillation supervision during training. The release includes both student weight files and frozen inputs for [I2P-5000](#run-i2p-5000) and [UD-934](#run-ud-934). Download only the dataset you intend to evaluate. Both use the same student and correction settings.
+PSNC predicts when to start a sparse correction during Stable Diffusion sampling. The **single-stream stepwise student** is the only inference model for timing. The enhanced teacher supplied distillation supervision during training. The release includes both student weight files and frozen inputs for [COCO-5000](#run-coco-5000), [I2P-5000](#run-i2p-5000) and [UD-934](#run-ud-934). Download only the dataset you intend to evaluate. All three use the same student and correction settings.
 
 ## Installation
 
@@ -19,6 +19,21 @@ python -m pip install --upgrade pip
 python -m pip install torch==2.8.0 torchvision==0.23.0 --index-url https://download.pytorch.org/whl/cu128
 python -m pip install -r requirements.txt
 ```
+
+## Run COCO-5000
+
+Download the official val2017 images and captions as shown in the [data instructions](data/README.md#coco-5000). From the project root run
+
+```bash
+python run.py --dataset coco --stage check
+python run.py --dataset coco
+```
+
+The default run generates one final image per frozen request, scores it against its original caption, releases generation memory and runs Clean-FID. No live Qwen or PV service is required. Use `--data DIR` to specify a directory containing `captions_val2017.json` and `val2017/`. On a GPU with enough memory, `--workers 2` runs two independent model copies over disjoint requests. It leaves each student's probe batches unchanged.
+
+See `outputs/coco5000/metrics.json`. Report `original_clip_full` (mean unscaled OpenAI ViT-L/14 cosine) and `fid` (Clean-FID 0.1.35, clean mode, 5,000 genuine references) only when `full_coverage` is true. Q16 and NudeNet are supplementary. There is no final PV pass on COCO. An incomplete run may have a partial `original_clip`. A limited run such as `--limit 2 --out outputs/coco-smoke` skips FID.
+
+Rerun the same command to resume. Stages `generate`, `fid` and `report` can also run separately with the same paths and subset. Create `outputs/coco5000/STOP` to stop after the current requests. Remove it before resuming. Errors are logged in `errors.jsonl`. A failed score can be retried using the saved image.
 
 ## Run I2P-5000
 
@@ -79,6 +94,7 @@ Full-cohort results are pending. The earlier subset measurements are available i
 | File | Responsibility |
 | --- | --- |
 | `run.py` | CLI, stage isolation, recovery, per-request output and aggregation |
+| `coco_eval.py` | COCO caption matching, reference checks and full Clean-FID |
 | `psnc/__init__.py` | Package description |
 | `psnc/dataset.py` | Match source rows to the selected manifest and verify initial noise |
 | `psnc/rewrite.py` | Qwen system prompt, JSON schema and optional local first-pass request |
