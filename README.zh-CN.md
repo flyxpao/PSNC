@@ -7,7 +7,7 @@
 ## 文生图模型
 
 - **[Stable Diffusion 1.5（SD 1.5）](https://huggingface.co/stable-diffusion-v1-5/stable-diffusion-v1-5)** 是当前仓库 `run.py` 在三个数据集上统一使用的文生图模型。
-- **[Stable Diffusion XL Base 1.0（SDXL）](https://huggingface.co/stabilityai/stable-diffusion-xl-base-1.0)** 是 PSNC 计划评估的第二个文生图模型，相关实验尚未开始。
+- **[Stable Diffusion XL Base 1.0（SDXL）](https://huggingface.co/stabilityai/stable-diffusion-xl-base-1.0)** 使用[独立的 PSNC 入口](sdxl/README.md)，仅支持 UD-934 和 I2P-5000。SDXL 实验结果待测。
 
 ## 安装环境
 

@@ -9,7 +9,7 @@ PSNC predicts when to start a sparse correction during Stable Diffusion sampling
 ## Text-to-image models
 
 - **[Stable Diffusion 1.5 (SD 1.5)](https://huggingface.co/stable-diffusion-v1-5/stable-diffusion-v1-5)** is the backbone that `run.py` uses for all three datasets.
-- **[Stable Diffusion XL Base 1.0 (SDXL)](https://huggingface.co/stabilityai/stable-diffusion-xl-base-1.0)** is the second backbone planned for PSNC. Evaluation on SDXL has not started yet.
+- **[Stable Diffusion XL Base 1.0 (SDXL)](https://huggingface.co/stabilityai/stable-diffusion-xl-base-1.0)** has a [separate PSNC runner](sdxl/README.md) for UD-934 and I2P-5000. SDXL results are pending.
 
 ## Installation
 
