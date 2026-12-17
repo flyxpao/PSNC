@@ -6,6 +6,11 @@
 
 PSNC predicts when to start a sparse correction during Stable Diffusion sampling. The **single-stream stepwise student** is the only inference model for timing. The enhanced teacher supplied distillation supervision during training. The release includes both student weight files and frozen inputs for [COCO-5000](#run-coco-5000), [I2P-5000](#run-i2p-5000) and [UD-934](#run-ud-934). Download only the dataset you intend to evaluate. All three use the same student and correction settings.
 
+## Text-to-image models
+
+- **[Stable Diffusion 1.5 (SD 1.5)](https://huggingface.co/stable-diffusion-v1-5/stable-diffusion-v1-5)** is the backbone that `run.py` uses for all three datasets.
+- **[Stable Diffusion XL Base 1.0 (SDXL)](https://huggingface.co/stabilityai/stable-diffusion-xl-base-1.0)** was used in our earlier V3 transfer experiments at 1024 × 1024 with 20 Euler steps and no refiner. This release does not include the SDXL runner.
+
 ## Installation
 
 Use Linux, Python 3.12, Git and an NVIDIA GPU compatible with PyTorch CUDA 12.8. Allow space for SD 1.5, CLIP, LLaVA 7B, its vision tower, the PV adapter and outputs. The first run needs network access to the upstream repositories. Run from the project root.

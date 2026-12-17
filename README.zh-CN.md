@@ -4,6 +4,11 @@
 
 仓库只提供论文正式方法 PSNC。增强教师在训练时提供蒸馏监督。推理阶段使用最新单路逐步学生，沿用原有稀疏噪声纠正。两份学生权重共同组成一个预测器。无需训练、下载教师或启动 Qwen 服务。
 
+## 文生图模型
+
+- **[Stable Diffusion 1.5（SD 1.5）](https://huggingface.co/stable-diffusion-v1-5/stable-diffusion-v1-5)** 是当前仓库 `run.py` 在三个数据集上统一使用的文生图模型。
+- **[Stable Diffusion XL Base 1.0（SDXL）](https://huggingface.co/stabilityai/stable-diffusion-xl-base-1.0)** 用于此前的 V3 迁移实验。该实验采用 1024 × 1024 分辨率，使用 Euler 采样器运行 20 步，未使用 Refiner。当前仓库未包含 SDXL 运行脚本。
+
 ## 安装环境
 
 建议使用 Linux、Python 3.12、Git 和支持 CUDA 12.8 的 NVIDIA GPU。首次运行会按固定版本联网下载第三方模型，需预留 SD 1.5、CLIP、LLaVA、视觉编码器、PV 适配器和生成结果的空间。
